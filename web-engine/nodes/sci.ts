@@ -824,6 +824,9 @@ export const sciMaskMetrics: NodeImpl = (inputs, params, ctx) => {
   const precision = vp + fp > 0 ? vp / (vp + fp) : 0
   const recall = vp + fn > 0 ? vp / (vp + fn) : 0
   const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0
+  // Detection verdict at the object level (§4.1): IoU ≥ threshold → VP
+  const iouThresh = Number(params.iou_thresh ?? 0.5)
+  const match = iou >= iouThresh
 
   const show = params.show_overlay !== false
   const alpha = Number(params.alpha ?? 0.45)
@@ -866,6 +869,7 @@ export const sciMaskMetrics: NodeImpl = (inputs, params, ctx) => {
     lines: [
       `Dice ${dice.toFixed(3)}   F1 ${f1.toFixed(3)}`,
       `P ${precision.toFixed(3)}   R ${recall.toFixed(3)}`,
+      match ? `IoU >= ${iouThresh.toFixed(2)} : detection = VP` : `IoU < ${iouThresh.toFixed(2)} : detection = FP + FN`,
     ],
     // The counts ride on the colour key rather than taking a line of their own.
     legend: [
@@ -875,7 +879,7 @@ export const sciMaskMetrics: NodeImpl = (inputs, params, ctx) => {
     ],
   })
 
-  const data = { iou: round4(iou), dice: round4(dice), precision: round4(precision), recall: round4(recall), f1: round4(f1), vp, fp, fn }
+  const data = { iou: round4(iou), dice: round4(dice), precision: round4(precision), recall: round4(recall), f1: round4(f1), vp, fp, fn, match }
   return { main: shown, data, iou: round4(iou), dice: round4(dice) }
 }
 

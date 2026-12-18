@@ -5845,7 +5845,7 @@
     "label": "Mask Metrics",
     "category": "measure",
     "icon": "Target",
-    "description": "Compares a predicted binary mask to a ground-truth mask (ch4).\n\nOutputs IoU (Jaccard), Dice (F1-pixel), Precision, Recall, F1, and raw VP / FP / FN counts.\n\nColored overlay: green=VP, red=FP, blue=FN — reveals immediately whether the error leans toward over- or under-segmentation.\nIoU = VP/(VP+FP+FN) — doubly penalises both over and under-segmentation.\nDice = 2·VP/(2·VP+FP+FN) — always ≥ IoU; same ranking, more forgiving.\nPrecision = VP/(VP+FP), Recall = VP/(VP+FN), F1 = harmonic mean.",
+    "description": "Compares a predicted binary mask to a ground-truth mask (ch4).\n\nOutputs IoU (Jaccard), Dice (F1-pixel), Precision, Recall, F1, and raw VP / FP / FN counts.\n\nColored overlay: green=VP, red=FP, blue=FN — reveals immediately whether the error leans toward over- or under-segmentation.\nIoU = VP/(VP+FP+FN) — doubly penalises both over and under-segmentation.\nDice = 2·VP/(2·VP+FP+FN) — always ≥ IoU; same ranking, more forgiving.\nPrecision = VP/(VP+FP), Recall = VP/(VP+FN), F1 = harmonic mean.\n\nIoU Threshold (VP): detection verdict for the object as a whole — if IoU ≥ threshold the prediction counts as a true positive, otherwise as a false positive plus a missed object (FP + FN). It does not change any pixel score; it is reported as data['match'] and on the HUD.",
     "inputs": [
       {
         "id": "pred",
