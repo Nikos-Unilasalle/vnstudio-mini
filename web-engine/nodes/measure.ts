@@ -64,6 +64,26 @@ type ShapeDescriptors = Pick<
   | 'roundness' | 'eccentricity' | 'anisotropy' | 'orientation' | 'feret_max' | 'feret_min'
 >
 
+/** Inertia ellipse of a region, in pixels, ready for cv.ellipse (not part of the output). */
+interface InertiaEllipse {
+  semiMajor: number
+  semiMinor: number
+  /** Major-axis angle from the x axis, degrees, image coordinates (y down) — cv.ellipse's convention. */
+  angleDeg: number
+}
+
+/** The ellipse with the region's second moments: semi-axes 2·√(λ/A), as skimage's axis lengths / 2. */
+function inertiaEllipse(mu20: number, mu02: number, mu11: number, area: number): InertiaEllipse {
+  const half = Math.sqrt(((mu20 - mu02) / 2) ** 2 + mu11 ** 2)
+  const l1 = (mu20 + mu02) / 2 + half
+  const l2 = (mu20 + mu02) / 2 - half
+  return {
+    semiMajor: area > 0 ? 2 * Math.sqrt(Math.max(0, l1) / area) : 0,
+    semiMinor: area > 0 ? 2 * Math.sqrt(Math.max(0, l2) / area) : 0,
+    angleDeg: (0.5 * Math.atan2(2 * mu11, mu20 - mu02) * 180) / Math.PI,
+  }
+}
+
 /**
  * Contour- and moment-based descriptors for one label, following the desktop
  * plugin (skimage regionprops + its own contour measures): circularity from the
@@ -71,7 +91,9 @@ type ShapeDescriptors = Pick<
  * aspect ratio from the minimum-area rectangle, eccentricity, orientation and
  * anisotropy from the region's central moments.
  */
-function shapeDescriptors(cv: any, labelData: Int32Array, width: number, s: LabelStat): ShapeDescriptors {
+function shapeDescriptors(
+  cv: any, labelData: Int32Array, width: number, s: LabelStat,
+): { descriptors: ShapeDescriptors; ellipse: InertiaEllipse } {
   const bw = s.maxX - s.minX + 1
   const bh = s.maxY - s.minY + 1
   // One pixel of padding so a region touching its bbox edge still gets a closed contour.
@@ -132,7 +154,8 @@ function shapeDescriptors(cv: any, labelData: Int32Array, width: number, s: Labe
   const half = Math.sqrt(((mu20 - mu02) / 2) ** 2 + mu11 ** 2)
   const l1 = spread / 2 + half
   const l2 = spread / 2 - half
-  return {
+  const ellipse = inertiaEllipse(mu20, mu02, mu11, area)
+  const descriptors: ShapeDescriptors = {
     perimeter,
     circularity: perimeter > 0 ? (4 * Math.PI * area) / (perimeter * perimeter) : 0,
     aspect_ratio: aspectRatio,
@@ -148,6 +171,7 @@ function shapeDescriptors(cv: any, labelData: Int32Array, width: number, s: Labe
     feret_max: feretMax,
     feret_min: feretMin,
   }
+  return { descriptors, ellipse }
 }
 
 export const sciRegionProps: NodeImpl = (inputs, params, ctx) => {
@@ -184,8 +208,11 @@ export const sciRegionProps: NodeImpl = (inputs, params, ctx) => {
   }
 
   const regions: MeasuredRegion[] = []
+  const ellipses = new Map<number, InertiaEllipse>()
   for (const [id, s] of stats) {
     const equivalentDiameter = 2 * Math.sqrt(s.area / Math.PI)
+    const { descriptors, ellipse } = shapeDescriptors(cv, labelData, labels.cols, s)
+    ellipses.set(id, ellipse)
     const region: MeasuredRegion = {
       id,
       area: s.area,
@@ -195,7 +222,7 @@ export const sciRegionProps: NodeImpl = (inputs, params, ctx) => {
       bbox_width: s.maxX - s.minX + 1,
       bbox_height: s.maxY - s.minY + 1,
       mean_intensity: gray ? (intensitySums.get(id) ?? 0) / s.area : null,
-      ...shapeDescriptors(cv, labelData, labels.cols, s),
+      ...descriptors,
     }
     if (calibrated) {
       region.equivalent_diameter_um = equivalentDiameter * umPerPx
@@ -218,6 +245,24 @@ export const sciRegionProps: NodeImpl = (inputs, params, ctx) => {
     const base = ctx.track(toBgr(cv, intensityImage))
     if (base.rows === preview.rows && base.cols === preview.cols) {
       cv.addWeighted(base, 0.5, preview, 0.5, 0, preview)
+    }
+  }
+
+  if (params.show_ellipse) {
+    for (const region of regions) {
+      const e = ellipses.get(region.id)
+      if (!e) continue
+      cv.ellipse(
+        preview,
+        new cv.Point(Math.round(region.centroid_x), Math.round(region.centroid_y)),
+        new cv.Size(Math.max(1, Math.round(e.semiMajor)), Math.max(1, Math.round(e.semiMinor))),
+        e.angleDeg,
+        0,
+        360,
+        new cv.Scalar(200, 200, 200, 255),
+        1,
+        cv.LINE_AA
+      )
     }
   }
 
