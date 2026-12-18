@@ -109,7 +109,15 @@
         "filters": [
           {
             "name": "Image",
-            "extensions": ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"]
+            "extensions": [
+              "png",
+              "jpg",
+              "jpeg",
+              "webp",
+              "bmp",
+              "tif",
+              "tiff"
+            ]
           }
         ]
       }
@@ -5427,7 +5435,7 @@
     "label": "Color Distance",
     "category": "measure",
     "icon": "Ruler",
-    "description": "Pixel-wise color distance map between image and a reference color (ch3).\n\nL1 = Σ|Δc|, L2 = √(Σ Δc²), L∞ = max|Δc| (§3.1 — Minkowski).\nCosine = 1 − (A·B)/(|A||B|) : shape similarity, ignores brightness (§3.3).\nMahalanobis: accounts for channel correlations and variance (§3.2).\n\nReference source: 'Ref Mask' region mean (if connected), else 'Ref Color' picker.\nOutputs a float32 distance map (normalized 0–1 for display), a threshold mask,\nand the scalar min distance.",
+    "description": "Pixel-wise color distance map between image and a reference color (ch3).\n\nL1 = Σ|Δc|, L2 = √(Σ Δc²), L∞ = max|Δc| (§3.1 — Minkowski).\nL1, L2, L∞ are divided by their maximum (765, 441.7, 255) to lie in [0, 1].\nCosine = 1 − (A·B)/(|A||B|) : direction only, ignores brightness (§3.3).\nMahalanobis: full 3×3 covariance, estimated on the 'Ref Mask' region if\nconnected (else on the whole image), +1 level² on the diagonal for stability.\nShown as d/10: 0.30 = 3 typical deviations (§3.2).\n\nReference source: 'Ref Mask' region mean (if connected), else 'Ref Color' picker.\nThreshold Mask = pixels CLOSE to the reference (distance ≤ Threshold);\ninvert it to keep the anomalies. Min Dist = smallest distance in the map.",
     "inputs": [
       {
         "id": "image",
@@ -5752,7 +5760,7 @@
     "label": "Histogram Compare",
     "category": "measure",
     "icon": "BarChart2",
-    "description": "Compares histograms of two images using classical similarity metrics (ch3 §3.4–3.5).\n\nχ² (Chi-squared): sensitive to bin differences, good for textures.\nBhattacharyya: geometric mean — 0=identical, 1=no overlap.\nWasserstein 1D: Earth Mover's Distance along the chosen channel.\nCorrelation: Pearson correlation between histograms (1=identical, -1=opposite).\n\nChannel: Luma (perceptual Y), R, G, B, or Hue (H from HSV).\nOptional masks restrict the region analysed.\nOutput: scalar distance + side-by-side histogram overlay.",
+    "description": "Compares histograms of two images using classical similarity metrics (ch3 §3.4–3.5).\n\nAll four are distances: 0 = identical histograms.\nChi-squared: Σ (a−b)²/(a+b) (no ½ factor), from 0 to 2.\nBhattacharyya: −ln Σ √(a·b), capped at 5 (no overlap).\nWasserstein 1D: area between the cumulative histograms ÷ bins = shift as a\nfraction of the range (×256 → grey levels, ×180 → Hue units); bin-independent.\nCorrelation: (1 − Pearson r)/2, from 0 (identical) to 1 (opposite).\n\nChannel: Luma (perceptual Y), R, G, B, or Hue (H from HSV).\nOptional masks restrict the region analysed.\nOutput: scalar distance + side-by-side histogram overlay.",
     "inputs": [
       {
         "id": "image_a",
@@ -6762,7 +6770,7 @@
     "label": "Hausdorff Distance",
     "category": "measure",
     "icon": "ArrowLeftRight",
-    "description": "Hausdorff distance between two binary masks (ch3 §3.6).\n\nH(A,B) = max(h(A→B), h(B→A)) — worst-case mismatch.\nh(A→B) = max_{a∈A} min_{b∈B} d(a,b) — directed Hausdorff.\n\nPercentile < 100 gives Modified Hausdorff / HD95 (robust to outliers).\nUses distance transform (fast O(N)) instead of brute-force O(N²).\nOverlay: A=cyan, B=orange, worst-case pair connected by red line.",
+    "description": "Hausdorff distance between two binary masks (ch3 §3.6).\n\nH(A,B) = max(h(A→B), h(B→A)) — worst-case mismatch.\nh(A→B) = max_{a∈A} min_{b∈B} d(a,b) — directed Hausdorff.\n\nComputed on the BOUNDARIES of the two masks (surface distance), as in\nsegmentation papers: on filled masks, interior pixels (distance 0) would\nswamp any percentile.\nPercentile < 100 gives HD95 etc. (robust to outliers).\nUses distance transform (fast O(N)) instead of brute-force O(N²).\nOverlay: A=cyan, B=orange; red arrow from the worst point of the larger\ndirected distance to its nearest neighbour.",
     "inputs": [
       {
         "id": "mask_a",

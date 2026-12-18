@@ -211,6 +211,7 @@ export const sciColorDistance: NodeImpl = (inputs, params, ctx) => {
 
   const refMask = inputs.ref_mask as any
   let ref: [number, number, number]
+  let refSel: Uint8Array | null = null
   if (refMask) {
     const grayMask = ctx.track(toGray(cv, refMask))
     let mData = grayMask.data as Uint8Array
@@ -219,6 +220,7 @@ export const sciColorDistance: NodeImpl = (inputs, params, ctx) => {
       cv.resize(grayMask, resized, new cv.Size(w, h), 0, 0, cv.INTER_NEAREST)
       mData = resized.data as Uint8Array
     }
+    refSel = mData
     let sb = 0, sg = 0, sr = 0, n = 0
     for (let i = 0, px = 0; i < mData.length; i++, px += 3) {
       if (mData[i] > 127) {
@@ -237,23 +239,37 @@ export const sciColorDistance: NodeImpl = (inputs, params, ctx) => {
   const metric = resolveEnum(params.metric, ['L2', 'L1', 'L∞', 'Cosine', 'Mahalanobis'], 'L2')
   const threshold = Number(params.threshold ?? 0.2)
 
-  let meanC = [0, 0, 0]
-  let stdC = [1, 1, 1]
+  // Mahalanobis: full 3×3 covariance of the reference region (Ref Mask if
+  // connected, else the whole image), +1 level² on the diagonal so it is
+  // never singular. Shown as d/10: 0.30 = 3 typical deviations.
+  let inv = [1, 0, 0, 0, 1, 0, 0, 0, 1]
   if (metric === 'Mahalanobis') {
     const n = w * h
+    let count = 0
+    if (refSel) for (let i = 0; i < n; i++) if (refSel[i] > 127) count++
+    const useSel = refSel !== null && count >= 4
+    const m = [0, 0, 0]
+    let k = 0
     for (let i = 0, px = 0; i < n; i++, px += 3) {
-      meanC[0] += data[px]
-      meanC[1] += data[px + 1]
-      meanC[2] += data[px + 2]
+      if (useSel && refSel![i] <= 127) continue
+      m[0] += data[px]; m[1] += data[px + 1]; m[2] += data[px + 2]; k++
     }
-    meanC = meanC.map((v) => v / n)
-    const sq = [0, 0, 0]
+    m[0] /= k; m[1] /= k; m[2] /= k
+    const c = [0, 0, 0, 0, 0, 0, 0, 0, 0]
     for (let i = 0, px = 0; i < n; i++, px += 3) {
-      sq[0] += (data[px] - meanC[0]) ** 2
-      sq[1] += (data[px + 1] - meanC[1]) ** 2
-      sq[2] += (data[px + 2] - meanC[2]) ** 2
+      if (useSel && refSel![i] <= 127) continue
+      const v = [data[px] - m[0], data[px + 1] - m[1], data[px + 2] - m[2]]
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) c[a * 3 + b] += v[a] * v[b]
     }
-    stdC = sq.map((v) => Math.sqrt(v / n) + 1e-8)
+    for (let a = 0; a < 9; a++) c[a] /= Math.max(1, k - 1)
+    c[0] += 1; c[4] += 1; c[8] += 1
+    const [a0, a1, a2, b0, b1, b2, c0, c1, c2] = c
+    const det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0)
+    inv = [
+      (b1 * c2 - b2 * c1) / det, (a2 * c1 - a1 * c2) / det, (a1 * b2 - a2 * b1) / det,
+      (b2 * c0 - b0 * c2) / det, (a0 * c2 - a2 * c0) / det, (a2 * b0 - a0 * b2) / det,
+      (b0 * c1 - b1 * c0) / det, (a1 * c0 - a0 * c1) / det, (a0 * b1 - a1 * b0) / det,
+    ]
   }
 
   const dist = new Float32Array(w * h)
@@ -269,10 +285,13 @@ export const sciColorDistance: NodeImpl = (inputs, params, ctx) => {
     } else if (metric === 'Cosine') {
       const norm = Math.sqrt(b * b + g * g + r * r) + 1e-8
       const cos = (b * ref[0] + g * ref[1] + r * ref[2]) / (norm * refNorm)
-      d = (1 - cos) / 2
+      d = 1 - cos // pixel values ≥ 0, so cos ∈ [0, 1]
     } else if (metric === 'Mahalanobis') {
-      const db = (b - ref[0]) / stdC[0], dg = (g - ref[1]) / stdC[1], dr = (r - ref[2]) / stdC[2]
-      d = Math.min(1, Math.sqrt(db * db + dg * dg + dr * dr) / Math.sqrt(3))
+      const v0 = b - ref[0], v1 = g - ref[1], v2 = r - ref[2]
+      const d2 = v0 * (inv[0] * v0 + inv[1] * v1 + inv[2] * v2)
+        + v1 * (inv[3] * v0 + inv[4] * v1 + inv[5] * v2)
+        + v2 * (inv[6] * v0 + inv[7] * v1 + inv[8] * v2)
+      d = Math.sqrt(Math.max(0, d2)) / 10
     } else {
       const db = b - ref[0], dg = g - ref[1], dr = r - ref[2]
       d = Math.sqrt(db * db + dg * dg + dr * dr) / (Math.sqrt(3) * 255)
@@ -719,8 +738,8 @@ export const sciHistCompare: NodeImpl = (inputs, params, ctx) => {
     dist = s
   } else if (metric === 'Bhattacharyya') {
     let bc = 0
-    for (let i = 0; i < bins; i++) bc += Math.sqrt(hA[i] * hB[i] + 1e-8)
-    dist = Math.min(-Math.log(bc + 1e-8), 5.0)
+    for (let i = 0; i < bins; i++) bc += Math.sqrt(hA[i] * hB[i])
+    dist = Math.max(0, -Math.log(Math.max(bc, Math.exp(-5))))   // capped at 5 (no overlap)
   } else if (metric === 'Wasserstein') {
     let cdfA = 0, cdfB = 0, s = 0
     for (let i = 0; i < bins; i++) {

@@ -172,6 +172,11 @@ export const sciHausdorff: NodeImpl = (inputs, params, ctx) => {
   const percentile = Number(params.percentile) || 100
   const drawArrow = params.draw_arrow !== false
 
+  // Work on boundaries (as Boundary F1): on filled masks, interior pixels at
+  // distance 0 would swamp any percentile (HD95 of two filled disks = 0).
+  binA = boundaryPixels(cv, ctx, binA)
+  binB = boundaryPixels(cv, ctx, binB)
+
   const notB = ctx.track(new cv.Mat())
   cv.bitwise_not(binB, notB)
   const notA = ctx.track(new cv.Mat())
@@ -220,19 +225,23 @@ export const sciHausdorff: NodeImpl = (inputs, params, ctx) => {
   cntB.delete()
 
   if (drawArrow && worstA && worstB) {
-    const distValA = (distToB.data32F as Float32Array)[worstA.y * W + worstA.x]
-    const r = Math.round(distValA) + 2
-    const y1s = Math.max(0, worstA.y - r)
-    const y2s = Math.min(H, worstA.y + r + 1)
-    const x1s = Math.max(0, worstA.x - r)
-    const x2s = Math.min(W, worstA.x + r + 1)
-    const binBData = binB.data as Uint8Array
+    // Arrow for the direction that sets H: from its worst point to the
+    // nearest point of the other set.
+    const fromB = hBa > hAb
+    const worst = fromB ? worstB : worstA
+    const distOther = (fromB ? distToA : distToB).data32F as Float32Array
+    const otherData = (fromB ? binA : binB).data as Uint8Array
+    const r = Math.round(distOther[worst.y * W + worst.x]) + 2
+    const y1s = Math.max(0, worst.y - r)
+    const y2s = Math.min(H, worst.y + r + 1)
+    const x1s = Math.max(0, worst.x - r)
+    const x2s = Math.min(W, worst.x + r + 1)
     let nearest: { x: number; y: number } | null = null
     let bestD = Infinity
     for (let y = y1s; y < y2s; y++) {
       for (let x = x1s; x < x2s; x++) {
-        if (binBData[y * W + x] > 0) {
-          const dd = Math.hypot(x - worstA.x, y - worstA.y)
+        if (otherData[y * W + x] > 0) {
+          const dd = Math.hypot(x - worst.x, y - worst.y)
           if (dd < bestD) {
             bestD = dd
             nearest = { x, y }
@@ -241,7 +250,7 @@ export const sciHausdorff: NodeImpl = (inputs, params, ctx) => {
       }
     }
     if (nearest) {
-      drawArrowedLine(cv, overlay, new cv.Point(worstA.x, worstA.y), new cv.Point(nearest.x, nearest.y), new cv.Scalar(0, 0, 220, 255), 2, 0.15)
+      drawArrowedLine(cv, overlay, new cv.Point(worst.x, worst.y), new cv.Point(nearest.x, nearest.y), new cv.Scalar(0, 0, 220, 255), 2, 0.15)
     }
   }
 
