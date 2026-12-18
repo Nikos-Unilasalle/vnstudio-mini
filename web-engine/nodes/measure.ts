@@ -367,7 +367,18 @@ export const imageMoments: NodeImpl = (inputs, params, ctx) => {
 
   let moments: any
   let contour: any = null
-  if (String(params.source ?? 'Largest Contour') === 'Largest Contour') {
+  if (params.binary_mode === false) {
+    // Intensity-weighted moments (ch2 §2.8): each pixel weighs its grey level,
+    // restricted to the Mask input when one is connected — as the desktop node.
+    const weights = ctx.track(new cv.Mat())
+    ctx.track(toGray(cv, image)).convertTo(weights, cv.CV_32F)
+    if (maskIn) {
+      const w = weights.data32F as Float32Array
+      const b = binary.data as Uint8Array
+      for (let i = 0; i < w.length; i++) if (b[i] === 0) w[i] = 0
+    }
+    moments = cv.moments(weights, false)
+  } else if (String(params.source ?? 'Largest Contour') === 'Largest Contour') {
     const contours = new cv.MatVector()
     const hierarchy = ctx.track(new cv.Mat())
     cv.findContours(binary, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
@@ -405,10 +416,12 @@ export const imageMoments: NodeImpl = (inputs, params, ctx) => {
   let semiMajor = 0
   let semiMinor = 0
   let eccentricity = 0
-  if (spread > 0) {
+  if (spread > 0 && m00 > 0) {
+    // λ per unit mass (μ_pq / M₀₀): a squared distance averaged over the pixels,
+    // so that 2·√λ is a length in pixels (ch2 §2.6).
     const term = Math.sqrt((mu20 - mu02) ** 2 + 4 * mu11 ** 2)
-    const lambda1 = (spread + term) / 2
-    const lambda2 = (spread - term) / 2
+    const lambda1 = (spread + term) / 2 / m00
+    const lambda2 = (spread - term) / 2 / m00
     semiMajor = 2 * Math.sqrt(Math.max(lambda1, 0))
     semiMinor = 2 * Math.sqrt(Math.max(lambda2, 0))
     eccentricity = lambda1 > 0 && lambda2 >= 0 ? Math.sqrt(1 - lambda2 / lambda1) : 0
@@ -441,7 +454,8 @@ export const imageMoments: NodeImpl = (inputs, params, ctx) => {
       overlay,
       new cv.Point(x, y),
       new cv.Size(Math.max(1, Math.round(semiMajor)), Math.max(1, Math.round(semiMinor))),
-      -theta,
+      // θ is already in image coordinates (y down), cv.ellipse's convention.
+      theta,
       0,
       360,
       new cv.Scalar(0, 180, 255, 255),
